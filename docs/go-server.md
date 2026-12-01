@@ -4,7 +4,7 @@ The `github.com/Marcisbee/radi/go` HTTP handler runs bundled TypeScript/TSX
 inside the Go process. Go owns HTTP and Flop; JavaScript owns components.
 There is no Node/Deno serving process or persisted V8 code cache.
 
-The supported release target is Linux amd64 with glibc, Go 1.26.10, Clang 21
+The supported release target is Linux amd64 with glibc, Go 1.27.3, Clang 21
 and the pinned v8go 0.40.0 dependency (V8 15.6.75.19). Other platforms are
 not qualified by this integration's checks. CGO must remain enabled.
 

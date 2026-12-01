@@ -25,7 +25,7 @@ never installs dependencies automatically. Use `npm create radi@latest -- --help
 | `ssg` | Two pages generated at build time | Static `dist/` |
 | `go` | Go HTTP server rendering TSX in embedded V8 | Standalone `server` binary |
 
-The Go starter additionally requires Linux amd64 with glibc, Go 1.26.10,
+The Go starter additionally requires Linux amd64 with glibc, Go 1.27.3,
 Clang 21, and CGO. Follow its generated README before building.
 All starters include `npm run build` and `npm start`; their READMEs explain
 editing, previewing, and deployment. The generator and templates ship inside
