@@ -10,7 +10,7 @@ npm run dev
 ```
 
 Choose `spa`, `ssr`, `ssg`, or `go`. Open http://127.0.0.1:3000.
-The Go template also requires Linux amd64 with glibc, Go 1.26.10, Clang 21,
+The Go template also requires Linux amd64 with glibc, Go 1.27.3, Clang 21,
 and CGO enabled; follow its generated README before building.
 
 The generator refuses nonempty destinations and does not install dependencies

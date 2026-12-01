@@ -91,7 +91,7 @@ const basicSections = [
     h(
       'p',
       null,
-      'The Go starter also requires Linux amd64 with glibc, Go 1.26.10, Clang 21, and CGO enabled. Follow its generated README.md to set the compiler environment before running npm run dev.',
+      'The Go starter also requires Linux amd64 with glibc, Go 1.27.3, Clang 21, and CGO enabled. Follow its generated README.md to set the compiler environment before running npm run dev.',
     ),
     h(
       'p',
@@ -311,7 +311,7 @@ await router.ready;
     h(
       'p',
       null,
-      'Run these commands from a Radi checkout with Go 1.26.10 and Clang 21. Linux amd64 is the qualified target. The Go-based bundler needs no JavaScript runtime at build time. Each request gets fresh JavaScript state; the default single worker reuses its V8 instance and compiled source.',
+      'Run these commands from a Radi checkout with Go 1.27.3 and Clang 21. Linux amd64 is the qualified target. The Go-based bundler needs no JavaScript runtime at build time. Each request gets fresh JavaScript state; the default single worker reuses its V8 instance and compiled source.',
     ),
     h(
       'p',

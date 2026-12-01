@@ -1,6 +1,6 @@
 # Radi GO starter
 
-Requires Node.js 22+, Linux amd64 with glibc, Go 1.26.10, Clang 21,
+Requires Node.js 22+, Linux amd64 with glibc, Go 1.27.3, Clang 21,
 and CGO enabled. Other platforms are not qualified by the Go integration.
 
 Set the compiler environment before building:
