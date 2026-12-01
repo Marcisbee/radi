@@ -58,6 +58,8 @@ Deno.test('invalid or colliding routes fail before rendering or writing', async 
       ['/', '/a#x'],
       ['/', 'relative'],
       ['/guide', '/guide/'],
+      ['/Guide', '/guide'],
+      ['/caf\u00e9', '/cafe\u0301'],
       ['/', '/a//b'],
     ]
   ) {

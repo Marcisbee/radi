@@ -38,12 +38,14 @@ before each document is written. Reactive functions are sampled at build time.
 The writer receives a validated relative path and HTML string, and is awaited
 before rendering the next page. All routes are validated before any rendering or
 writes. Duplicate routes (including `/guide` and `/guide/`), dot segments,
-encoded paths, queries, and fragments are rejected. Routes are literal decoded
-paths; link to the trailing-slash URL. Unicode slugs are supported. Returned
-paths list the generated documents. The writer owns filesystem permissions, safe
-output-directory selection, cleanup, and deployment. Build into a fresh
-directory for deployment: failures stop generation but do not roll back prior
-writes, and removed routes are not deleted from an existing directory. Server
+encoded paths, queries, and fragments are rejected. Case or Unicode-normalization
+equivalent routes are also rejected for portable filesystem output. Routes are
+literal decoded paths; link to the trailing-slash URL. Unicode slugs are
+supported. Returned paths list the generated documents. The writer owns safe
+output-directory selection, filesystem permissions, cleanup, and deployment.
+Build into a fresh directory for deployment: failures stop generation but do not
+roll back prior writes, and removed routes are not deleted from an existing
+directory. Server
 component failures retain the renderer's `ERROR:ComponentName` fallback.
 
 ## Interactive islands

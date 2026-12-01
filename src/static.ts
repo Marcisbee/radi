@@ -15,6 +15,10 @@ export interface StaticPage {
 
 export type StaticWriter = (path: string, html: string) => void | Promise<void>;
 
+function portablePathKey(path: string): string {
+  return path.normalize('NFC').toUpperCase().normalize('NFC');
+}
+
 function outputPath(route: string): string {
   if (
     !route.startsWith('/') || /[\\%?#:\s<>"|*\u0000-\u001f\u007f]/u.test(route)
@@ -57,7 +61,7 @@ export async function generateStaticSite(
   write: StaticWriter,
 ): Promise<string[]> {
   const paths = pages.map((page) => outputPath(page.path));
-  if (new Set(paths).size !== paths.length) {
+  if (new Set(paths.map(portablePathKey)).size !== paths.length) {
     throw new TypeError('Duplicate static routes');
   }
   for (const [index, page] of pages.entries()) {
