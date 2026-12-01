@@ -197,6 +197,28 @@ Deno.test({
           [...Deno.readDirSync(occupied)].map((entry) => entry.name),
           ['keep.txt'],
         );
+        const outside = join(work, 'outside');
+        const linked = join(work, 'linked');
+        const marker = join(outside, 'package.json');
+        await Deno.mkdir(outside);
+        await Deno.writeTextFile(marker, '{"name":"unchanged"}\n');
+        await Deno.symlink(outside, linked, { type: 'dir' });
+        const linkedResult = spawnSync(npm, [
+          'create',
+          'radi',
+          '--yes',
+          '--',
+          linked,
+          '--template',
+          'spa',
+        ], { cwd: work, encoding: 'utf8' });
+        assert.notEqual(linkedResult.status, 0);
+        assert.match(linkedResult.stderr, /Destination must be empty/);
+        assert.equal(
+          await Deno.readTextFile(marker),
+          '{"name":"unchanged"}\n',
+        );
+        assert.equal((await Deno.lstat(linked)).isSymlink, true);
         assert.equal(
           await Deno.stat(join(work, 'invalid')).catch(() => null),
           null,

@@ -1,13 +1,19 @@
 #!/usr/bin/env node
 import {
+  chmod,
   cp,
+  lstat,
   mkdir,
+  mkdtemp,
   readdir,
   readFile,
+  realpath,
   rename,
+  rm,
+  rmdir,
   writeFile,
 } from 'node:fs/promises';
-import { basename, resolve } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const help = `Usage: npm create radi@latest -- <directory> --template <spa|ssr|ssg|go>
@@ -29,13 +35,7 @@ async function create() {
     throw new Error(help);
   }
   const target = resolve(directory);
-  const entries = await readdir(target).catch((error) => {
-    if (error.code === 'ENOENT') return [];
-    throw error;
-  });
-  if (entries.length) {
-    throw new Error('Destination must be empty; no files were changed.');
-  }
+  await validateDestination(target);
   await writeTemplate(target, template);
   console.log(`Created ${template} starter in ${target}`);
   console.log(
@@ -48,11 +48,43 @@ async function create() {
   }
 }
 
+async function validateDestination(target) {
+  const stats = await lstat(target).catch((error) => {
+    if (error.code === 'ENOENT') return null;
+    throw error;
+  });
+  if (stats === null) return null;
+  if (
+    stats.isSymbolicLink() || !stats.isDirectory() ||
+    (await readdir(target)).length
+  ) {
+    throw new Error('Destination must be empty; no files were changed.');
+  }
+  return stats.mode & 0o777;
+}
+
 async function writeTemplate(target, template) {
+  await mkdir(dirname(target), { recursive: true });
+  const parent = await realpath(dirname(target));
+  const destination = resolve(parent, basename(target));
+  await validateDestination(destination);
+  const staging = await mkdtemp(join(parent, '.radi-'));
+  try {
+    await populateTemplate(staging, basename(target), template);
+    const mode = await validateDestination(destination);
+    if (mode !== null) await rmdir(destination);
+    await chmod(staging, mode ?? (0o777 & ~process.umask()));
+    await rename(staging, destination);
+  } catch (error) {
+    await rm(staging, { recursive: true, force: true });
+    throw error;
+  }
+}
+
+async function populateTemplate(target, name, template) {
   const { version } = JSON.parse(
     await readFile(new URL('../package.json', import.meta.url)),
   );
-  await mkdir(target, { recursive: true });
   const source = fileURLToPath(
     new URL(`./templates/${template}/`, import.meta.url),
   );
@@ -66,7 +98,7 @@ async function writeTemplate(target, template) {
   await rename(resolve(target, 'gitignore'), resolve(target, '.gitignore'));
   const path = resolve(target, 'package.json');
   const pkg = JSON.parse(await readFile(path));
-  pkg.name = basename(target).toLowerCase().replace(/[^a-z0-9-]/g, '-') ||
+  pkg.name = name.toLowerCase().replace(/[^a-z0-9-]/g, '-') ||
     'radi-app';
   pkg.dependencies = { radi: version };
   await writeFile(path, JSON.stringify(pkg, null, 2) + '\n');
