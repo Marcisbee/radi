@@ -22,6 +22,7 @@
 
 import { setProps } from "./client.props.ts";
 import { bubbleError } from "./error.ts";
+import { validateHtmlTagName } from "./html-policy.ts";
 import {
   ATTRS,
   CLEANUP,
@@ -929,6 +930,7 @@ export function createElement(
   ...children: any[]
 ): Node {
   if (typeof type === "string") {
+    validateHtmlTagName(type);
     const element = document.createElement(type);
     if (props) {
       setProps(element, props);

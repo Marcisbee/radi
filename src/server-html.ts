@@ -1,3 +1,9 @@
+import {
+  htmlAttributeName,
+  isHtmlEventAttribute,
+  isSafeHtmlAttribute,
+  validateHtmlTagName,
+} from './html-policy.ts';
 import { isSubscribable } from './types.ts';
 import type { Subscribable } from './types.ts';
 
@@ -113,12 +119,11 @@ interface Tag {
   close: string;
 }
 const tags = new Map<string, Tag>();
-const attributes = new Set<string>();
 
 function tagInfo(name: string): Tag {
   let tag = tags.get(name);
   if (tag) return tag;
-  if (!/^[a-zA-Z][\w:.-]*$/.test(name)) throw new TypeError('Invalid HTML tag');
+  validateHtmlTagName(name);
   tag = {
     open: `<${name}`,
     close: voidElements.has(name.toLowerCase()) ? '' : `</${name}>`,
@@ -128,17 +133,6 @@ function tagInfo(name: string): Tag {
     tags.set(name, tag);
   }
   return tag;
-}
-
-function validateAttribute(name: string): void {
-  if (attributes.has(name)) return;
-  if (/[\s"'<>/=\u0000-\u001f]/.test(name) || !name) {
-    throw new TypeError('Invalid HTML attribute');
-  }
-  if (name.length <= 64) {
-    if (attributes.size === 256) attributes.clear();
-    attributes.add(name);
-  }
 }
 
 function openingTag(
@@ -151,21 +145,18 @@ function openingTag(
       if (!Object.hasOwn(props, key)) continue;
       const value = props[key];
       if (
-        value == null || value === false || typeof value === 'function' ||
-        key === 'children' || key === 'key' || key === 'ref' || /^on/i.test(key)
+        value == null || value === false ||
+        key === 'children' || key === 'key' || key === 'ref'
       ) continue;
-      const name = key === 'className'
-        ? 'class'
-        : key === 'tabIndex'
-        ? 'tabindex'
-        : key;
-      validateAttribute(name);
+      const name = htmlAttributeName(key);
+      if (typeof value === 'function' || isHtmlEventAttribute(name)) continue;
       const text = name === 'style' && typeof value === 'object'
         ? styleText(value as Record<string, unknown>)
         : value === true
         ? ''
         : String(value);
       if (name === 'style' && !text) continue;
+      if (!isSafeHtmlAttribute(name, text)) continue;
       html += ` ${name}="${escape(text)}"`;
     }
   }

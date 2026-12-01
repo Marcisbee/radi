@@ -63,6 +63,10 @@ error the stream. Once a response has started, its status cannot be changed.
 
 Text and attributes are escaped. Event, key, ref, and function-valued attributes
 are omitted; invalid tag/attribute names are rejected. There is no raw-HTML API.
+Raw-HTML properties such as `srcdoc`, `innerHTML`, and `outerHTML`, string event
+handlers, and `javascript:` or `vbscript:` URL values are therefore omitted.
+Relative and HTTPS URLs, ordinary attributes, and function-valued client event
+handlers retain their existing behavior.
 Style objects retain existing client parity semantics (use explicit units such
 as `fontSize: '12px'`). Hydration remains unimplemented.
 

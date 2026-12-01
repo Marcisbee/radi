@@ -1,4 +1,10 @@
 import { bubbleError } from "./error.ts";
+import {
+  htmlAttributeName,
+  isHtmlEventAttribute,
+  isRawHtmlAttribute,
+  isSafeHtmlAttribute,
+} from "./html-policy.ts";
 import { ATTRS, CLEANUP, REACTIVE_ATTRIBUTES } from "./symbols.ts";
 
 type Observable<T> = {
@@ -10,11 +16,6 @@ type Reactive<T> = (() => T) | Observable<T>;
 const isFunc = (v: any): v is Function => typeof v === "function";
 const isObs = <T>(v: any): v is Observable<T> =>
   v && typeof v === "object" && "subscribe" in v && isFunc(v.subscribe);
-
-const PROP_TO_ATTR: Record<string, string> = {
-  className: "class",
-  htmlFor: "for",
-};
 
 const markReactive = (el: HTMLElement) => {
   if (!el.hasAttribute("_r")) {
@@ -41,12 +42,13 @@ export function setProps(el: HTMLElement, propsNew: Record<string, any>) {
   // cleanup removed props
   for (const k in old) {
     if (k in propsNew) continue;
+    const attrName = htmlAttributeName(k);
     if (k === "style") style.cssText = "";
-    else if (k.length > 2 && k.startsWith("on")) {
+    else if (isHtmlEventAttribute(attrName)) {
       (el as any)[k.toLowerCase()] = null;
-    } else if (k in PROP_TO_ATTR) {
+    } else if (k === "className" || k === "htmlFor") {
       (el as any)[k] = k === "className" ? "" : null;
-    } else el.removeAttribute(PROP_TO_ATTR[k] || k);
+    } else el.removeAttribute(attrName);
   }
 
   // reactive storage (filter old reactives)
@@ -57,6 +59,7 @@ export function setProps(el: HTMLElement, propsNew: Record<string, any>) {
   for (const key in propsNew) {
     const vNew = propsNew[key];
     const vOld = old[key];
+    const attrName = htmlAttributeName(key);
     if (vNew === vOld) continue;
 
     const subscribeObs = (
@@ -183,18 +186,28 @@ export function setProps(el: HTMLElement, propsNew: Record<string, any>) {
     }
 
     // event handlers
-    if (key.length > 2 && key.startsWith("on")) {
+    if (isHtmlEventAttribute(attrName)) {
       (el as any)[key.toLowerCase()] = isFunc(vNew) ? vNew : null;
       continue;
     }
 
     // default: attribute
-    const attrName = PROP_TO_ATTR[key] || key;
     const setter = (v: any) => {
       if (v == null || v === false) el.removeAttribute(attrName);
       else if (v === true) el.setAttribute(attrName, "");
-      else el.setAttribute(attrName, v);
+      else {
+        const text = String(v);
+        if (isSafeHtmlAttribute(attrName, text)) {
+          el.setAttribute(attrName, text);
+        } else {
+          el.removeAttribute(attrName);
+        }
+      }
     };
+    if (isRawHtmlAttribute(attrName)) {
+      el.removeAttribute(attrName);
+      continue;
+    }
     if (isFunc(vNew)) {
       const fn = () => {
         try {
@@ -207,11 +220,7 @@ export function setProps(el: HTMLElement, propsNew: Record<string, any>) {
       reacts[reacts.push(fn) - 1]();
     } else if (isObs(vNew)) {
       subscribeObs(vNew, setter);
-    } else {
-      if (vNew == null || vNew === false) el.removeAttribute(attrName);
-      else if (vNew === true) el.setAttribute(attrName, "");
-      else el.setAttribute(attrName, vNew);
-    }
+    } else setter(vNew);
   }
 
   // manage listener & cleanup old subs

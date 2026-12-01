@@ -29,6 +29,14 @@
  * NOTE: This abstraction is intentionally minimal to keep core size small.
  */
 
+import {
+  htmlAttributeName,
+  isHtmlEventAttribute,
+  isHtmlUrlAttribute,
+  isRawHtmlAttribute,
+  isSafeHtmlAttribute,
+  validateHtmlTagName,
+} from "./html-policy.ts";
 import type { Child, ReactiveGenerator, Subscribable } from "./types.ts";
 
 /* -------------------------------------------------------------------------- */
@@ -361,6 +369,7 @@ export function createDomAdapter(doc?: Document): RendererAdapter {
 
   return {
     createElement(tag: string): DomWrap {
+      validateHtmlTagName(tag);
       return wrap((doc ?? document).createElement(tag), { tag });
     },
     createTextNode(text: string): DomWrap {
@@ -371,20 +380,31 @@ export function createDomAdapter(doc?: Document): RendererAdapter {
     },
     setProperty(node: DomWrap, name: string, value: unknown): void {
       const n = node.node as any;
+      const attrName = htmlAttributeName(name);
       if (name === "style" && value && typeof value === "object") {
         Object.assign(n.style, value as Record<string, unknown>);
         return;
       }
-      if (name.startsWith("on") && typeof value === "function") {
-        const evt = name.slice(2).toLowerCase();
-        n.addEventListener(evt, value);
+      if (isHtmlEventAttribute(attrName)) {
+        if (typeof value === "function") {
+          n.addEventListener(attrName.slice(2).toLowerCase(), value);
+        }
         return;
       }
-      if (name in n) {
-        n[name] = value;
-      } else {
-        n.setAttribute?.(name, String(value));
+      if (isRawHtmlAttribute(attrName)) return;
+      if (isHtmlUrlAttribute(attrName)) {
+        if (value == null || value === false) n.removeAttribute?.(attrName);
+        else if (value === true) n.setAttribute?.(attrName, "");
+        else {
+          const text = String(value);
+          if (isSafeHtmlAttribute(attrName, text)) {
+            n.setAttribute?.(attrName, text);
+          } else n.removeAttribute?.(attrName);
+        }
+        return;
       }
+      if (name in n) n[name] = value;
+      else n.setAttribute?.(attrName, String(value));
     },
     insertNode(parent: DomWrap, node: DomWrap, anchor?: DomWrap | null): void {
       const p = parent.node as Node & ParentNode;
@@ -424,7 +444,7 @@ export function createDomAdapter(doc?: Document): RendererAdapter {
 
 /**
  * Very small server adapter that builds a tree of virtual nodes and serializes to HTML.
- * This does not escape attributes rigorously (caller should ensure safe values).
+ * Attribute values are escaped and executable prop contexts are omitted.
  */
 export function createServerStringAdapter(): RendererAdapter {
   interface VNode {
@@ -455,6 +475,7 @@ export function createServerStringAdapter(): RendererAdapter {
 
   const adapter: RendererAdapter = {
     createElement(tag: string): UniversalNode {
+      validateHtmlTagName(tag);
       return make("element", { tag, props: {} });
     },
     createTextNode(text: string): UniversalNode {
@@ -466,7 +487,9 @@ export function createServerStringAdapter(): RendererAdapter {
     setProperty(node: UniversalNode, name: string, value: unknown): void {
       const v = unwrap(node);
       if (!v.props) v.props = {};
-      v.props[name] = value;
+      const attrName = htmlAttributeName(name);
+      if (isHtmlEventAttribute(attrName) || isRawHtmlAttribute(attrName)) return;
+      v.props[attrName] = value;
     },
     insertNode(
       parent: UniversalNode,
@@ -540,10 +563,10 @@ export function createServerStringAdapter(): RendererAdapter {
                   !(typeof val === "boolean" && val === false)
                 )
                 .map(([attr, val]) => {
-                  const tagName = n.tag || "";
-                  let name = attr;
-                  if (name === "className") name = "class";
-                  if (name === "tabIndex") name = "tabindex";
+                  const name = htmlAttributeName(attr);
+                  if (
+                    isHtmlEventAttribute(name) || isRawHtmlAttribute(name)
+                  ) return "";
 
                   const BOOLEAN_EMPTY_ATTRS = new Set([
                     "disabled",
@@ -623,7 +646,10 @@ export function createServerStringAdapter(): RendererAdapter {
                   if (val === true) {
                     return `${name}=""`;
                   }
-                  return `${name}="${esc(val)}"`;
+                  const text = String(val);
+                  return isSafeHtmlAttribute(name, text)
+                    ? `${name}="${esc(text)}"`
+                    : "";
                 })
                 .filter(Boolean)
                 .join(" ")

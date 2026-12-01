@@ -1,5 +1,6 @@
 import { assert, clock, test } from "@marcisbee/rion/test";
 import { createElement, createRoot } from "../client.ts";
+import { createDomAdapter, createRenderer } from "../renderer.ts";
 import { mount } from "../../test/utils.ts";
 
 /* -----------------------------------------------------------------------------
@@ -82,6 +83,70 @@ test("component", async () => {
   assert.exists(div);
   assert.equal(div.textContent, "Xchild");
   assert.equal(mounted.tagName, "HOST");
+});
+
+test("executable props are blocked while safe props and handlers work", () => {
+  const frame = createElement("iframe", {
+    srcdoc: "<script>globalThis.pwned = true</script>",
+    src: "\nJaVaScRiPt:alert(1)",
+    title: "safe",
+  }) as HTMLIFrameElement;
+  assert.equal(frame.hasAttribute("srcdoc"), false);
+  assert.equal(frame.hasAttribute("src"), false);
+  assert.equal(frame.getAttribute("title"), "safe");
+
+  const inert = createElement("button", {
+    oNcLiCk: "globalThis.pwned = true",
+  }) as HTMLButtonElement;
+  assert.equal(inert.hasAttribute("onclick"), false);
+  assert.equal(inert.onclick, null);
+
+  let clicks = 0;
+  const active = createElement("button", {
+    OnClick: () => clicks++,
+  }) as HTMLButtonElement;
+  active.click();
+  assert.equal(clicks, 1);
+
+  const link = createElement("a", {
+    href: "https://example.com/path",
+  }) as HTMLAnchorElement;
+  assert.equal(link.getAttribute("href"), "https://example.com/path");
+
+  let target = "https://example.com/next";
+  const reactiveLink = createElement("a", {
+    href: () => target,
+  }) as HTMLAnchorElement;
+  assert.equal(reactiveLink.getAttribute("href"), target);
+  target = "java\nscript:alert(1)";
+  reactiveLink.dispatchEvent(new Event("update"));
+  assert.equal(reactiveLink.hasAttribute("href"), false);
+});
+
+test("legacy DOM adapter applies the executable prop policy", () => {
+  const renderer = createRenderer(createDomAdapter(document));
+  const frame = renderer.createElement("iframe", {
+    srcdoc: "<script>globalThis.pwned = true</script>",
+    src: "java\tscript:alert(1)",
+    innerHTML: "<img src=x onerror=alert(1)>",
+    title: "safe",
+  }).node as HTMLIFrameElement;
+  assert.equal(frame.hasAttribute("srcdoc"), false);
+  assert.equal(frame.hasAttribute("src"), false);
+  assert.equal(frame.innerHTML, "");
+  assert.equal(frame.getAttribute("title"), "safe");
+
+  let clicks = 0;
+  const button = renderer.createElement("button", {
+    ONCLICK: () => clicks++,
+  }).node as HTMLButtonElement;
+  button.click();
+  assert.equal(clicks, 1);
+
+  const input = renderer.createElement("input", {
+    indeterminate: true,
+  }).node as HTMLInputElement;
+  assert.equal(input.indeterminate, true);
 });
 
 test("subscribable", async () => {

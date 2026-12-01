@@ -130,6 +130,41 @@ Deno.test('server imports and renders roots, JSX, props and escaped HTML without
   );
 });
 
+Deno.test('server renderers omit executable props and preserve safe attributes', async () => {
+  const tree = h(
+    'main',
+    null,
+    h('iframe', {
+      srcdoc: '<script>globalThis.pwned = true</script>',
+      src: '\nJaVaScRiPt:alert(1)',
+      oNcLiCk: 'globalThis.pwned = true',
+      title: 'safe',
+    }),
+    h('a', { href: 'https://example.com/path' }, 'safe link'),
+  );
+  const expected =
+    '<main><iframe title="safe"></iframe><a href="https://example.com/path">safe link</a></main>';
+  assert.equal(renderToString(tree), expected);
+  assert.equal(await renderToStringAsync(tree), expected);
+
+  const legacy = createRenderer(createServerStringAdapter());
+  const legacyTree = legacy.createElement('iframe', {
+    srcdoc: '<script>globalThis.pwned = true</script>',
+    src: 'java\tscript:alert(1)',
+    innerHTML: '<img src=x onerror=alert(1)>',
+    ONLOAD: 'globalThis.pwned = true',
+    title: 'safe',
+  });
+  assert.equal(
+    legacy.renderToString!(legacyTree),
+    '<iframe title="safe"></iframe>',
+  );
+  assert.throws(
+    () => legacy.createElement('div><script', null),
+    /Invalid HTML tag/,
+  );
+});
+
 Deno.test('samples first subscription value and cleans up both supported cleanup forms', async () => {
   for (const objectCleanup of [false, true]) {
     let cleaned = 0;
