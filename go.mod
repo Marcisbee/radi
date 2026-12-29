@@ -4,7 +4,7 @@ go 1.27.3
 
 require (
 	github.com/evanw/esbuild v0.28.2
-	github.com/marcisbee/flop v0.0.0-20261201152154-494c705d80f1
+	github.com/marcisbee/flop v0.0.0-20261228233443-c8f546111483
 	github.com/tommie/v8go v0.40.0
 )
 
