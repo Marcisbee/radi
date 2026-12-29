@@ -6,7 +6,9 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strconv"
 	"time"
+	"unicode/utf8"
 
 	v8 "github.com/tommie/v8go"
 )
@@ -29,6 +31,21 @@ type completion struct {
 	ID    int32           `json:"id"`
 	Value json.RawMessage `json:"value,omitempty"`
 	Error string          `json:"error,omitempty"`
+}
+
+func (r completion) message() string {
+	if r.Value == nil {
+		message, _ := json.Marshal(r)
+		return string(message)
+	}
+	// runData already marshaled and size-checked the value. Avoid encoding it again.
+	message := `{"id":` + strconv.Itoa(int(r.ID)) + `,"value":` + string(r.Value) + `}`
+	if !utf8.ValidString(message) {
+		// RawMessage can contain malformed UTF-8. Match encoding/json's one
+		// replacement per invalid byte even when V8 would combine them.
+		return string([]rune(message))
+	}
+	return message
 }
 
 func newEngine(h *Handler) (*engine, error) {
@@ -119,8 +136,24 @@ func (e *engine) runData(x *execution, id int32, op Operation, input json.RawMes
 	}
 }
 
-func call(c *v8.Context, expression string) (*v8.Value, error) {
-	return c.RunScript(expression, "radi-host.js")
+// Pass JSON as a string argument. Compiling it into the script would let V8's
+// compilation cache retain a separate source string for each request or result.
+func callJSON(c *v8.Context, expression, payload string) error {
+	value, err := c.RunScript(expression, "radi-host.js")
+	if err != nil {
+		return err
+	}
+	defer value.Release()
+	fn, err := value.AsFunction()
+	if err != nil {
+		return err
+	}
+	arg, err := v8.NewValue(c.Isolate(), payload)
+	if err != nil {
+		return err
+	}
+	defer arg.Release()
+	return release(fn.Call(v8.Undefined(c.Isolate()), arg))
 }
 
 func release(value *v8.Value, err error) error {
@@ -207,8 +240,8 @@ func (e *engine) start(c *v8.Context, r *http.Request) error {
 	if len(request) > e.h.config.MaxDataBytes {
 		return errors.New("radi: request metadata limit")
 	}
-	encoded, _ := json.Marshal(string(request))
-	return release(call(c, fmt.Sprintf("Radi.app.start(%s,%d)", encoded, e.h.config.MaxResponseBytes)))
+	start := fmt.Sprintf("request => Radi.app.start(request,%d)", e.h.config.MaxResponseBytes)
+	return callJSON(c, start, string(request))
 }
 
 func (e *engine) stream(c *v8.Context, w http.ResponseWriter, controller *http.ResponseController) (written bool, err error) {
@@ -251,7 +284,7 @@ func (e *engine) pull(c *v8.Context) (string, bool, error) {
 	if err := e.active.ctx.Err(); err != nil {
 		return "", false, err
 	}
-	value, err := call(c, "Radi.app.pull()")
+	value, err := c.RunScript("Radi.app.pull()", "radi-host.js")
 	if err != nil {
 		return "", false, err
 	}
@@ -265,9 +298,7 @@ func (e *engine) pull(c *v8.Context) (string, bool, error) {
 		case <-e.active.ctx.Done():
 			return "", false, e.active.ctx.Err()
 		case result := <-e.active.results:
-			message, _ := json.Marshal(result)
-			quoted, _ := json.Marshal(string(message))
-			if err := release(call(c, "Radi.app.settle("+string(quoted)+")")); err != nil {
+			if err := callJSON(c, "message => Radi.app.settle(message)", result.message()); err != nil {
 				return "", false, err
 			}
 		}

@@ -33,7 +33,9 @@ func TestMain(m *testing.M) {
 
 func server(t *testing.T, c radi.Config) (*radi.Handler, *httptest.Server) {
 	t.Helper()
-	c.Source = source
+	if c.Source == "" {
+		c.Source = source
+	}
 	if c.OnError == nil {
 		c.OnError = func(_ *http.Request, err error) { t.Log(err) }
 	}
@@ -207,6 +209,91 @@ func TestSlowReaderBackpressure(t *testing.T) {
 	code, body, err := get(t, s, "/isolation")
 	if code != 200 || body != "fresh" || err != nil {
 		t.Fatalf("slow peer held engine: %d %q %v", code, body, err)
+	}
+}
+
+func TestSustainedDataResults(t *testing.T) {
+	// Each result fits comfortably in the heap, but compiling unique results
+	// as scripts retains enough source to exhaust a reused worker.
+	payload := strings.Repeat("x", 256<<10) + "🦊"
+	var calls atomic.Int64
+	read := func(context.Context, json.RawMessage) (any, error) {
+		return fmt.Sprint(calls.Add(1)) + payload, nil
+	}
+	_, s := server(t, radi.Config{
+		MaxHeapBytes: 16 << 20,
+		Operations:   map[string]radi.Operation{"read": read},
+	})
+	for i := range 32 {
+		code, body, err := get(t, s, "/data")
+		if code != 200 || err != nil || body != fmt.Sprint(i+1)+payload {
+			t.Fatalf("request %d: status %d, %d bytes, error %v", i+1, code, len(body), err)
+		}
+	}
+}
+
+const customApp = `
+const Radi = { app: {
+  start(request, limit) {
+    if (this !== Radi.app || typeof request !== 'string' || limit !== 4096) throw Error('start');
+    this.path = JSON.parse(request).url;
+    this.next = new Promise(resolve => this.resolve = resolve);
+    __radiData(42, 'read', JSON.stringify(this.path));
+  },
+  settle(message) {
+    if (this !== Radi.app || typeof message !== 'string') throw Error('settle');
+    if (this.path === '/throw') throw Error('private diagnostic');
+    const {id, value, error} = JSON.parse(message);
+    this.resolve(JSON.stringify({value: id + ':' + (error ?? value)}));
+  },
+  async pull() {
+    const next = this.next;
+    this.next = null;
+    return next ?? '{"done":true}';
+  },
+}};
+`
+
+func TestCustomAppDataDelivery(t *testing.T) {
+	text := strings.Repeat("x", 512) + "\"\\\n\x00<&>\u2028\u2029🦊"
+	encoded, err := json.Marshal(text)
+	if err != nil {
+		t.Fatal(err)
+	}
+	read := func(_ context.Context, input json.RawMessage) (any, error) {
+		switch string(input) {
+		case `"/oversize"`:
+			return text + "x", nil
+		case `"/null"`:
+			return nil, nil
+		case `"/raw"`:
+			return json.RawMessage("\"\xe2\x82\""), nil
+		case `"/error"`:
+			return nil, errors.New("private diagnostic")
+		default:
+			return text, nil
+		}
+	}
+	_, s := server(t, radi.Config{
+		Source: customApp, MaxDataBytes: len(encoded), MaxResponseBytes: 4096,
+		Operations: map[string]radi.Operation{"read": read},
+	})
+	for _, tc := range []struct {
+		path string
+		code int
+		want string
+	}{
+		{"/null", 200, "42:null"},
+		{"/raw", 200, "42:\ufffd\ufffd"},
+		{"/oversize", 200, "42:invalid data result"},
+		{"/error", 200, "42:data operation failed"},
+		{"/throw", 500, "Internal Server Error\n"},
+		{"/exact", 200, "42:" + text},
+	} {
+		code, body, err := get(t, s, tc.path)
+		if code != tc.code || body != tc.want || err != nil {
+			t.Fatalf("%s: status %d, body %q, error %v", tc.path, code, body, err)
+		}
 	}
 }
 
